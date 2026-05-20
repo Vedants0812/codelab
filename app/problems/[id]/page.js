@@ -94,6 +94,8 @@ export default function ProblemPage({ params }) {
   const [running, setRunning] = useState(false)
   const [pyodideReady, setPyodideReady] = useState(false)
   const [activeTab, setActiveTab] = useState('problem')
+  const [hint, setHint] = useState('')
+  const [hintLoading, setHintLoading] = useState(false)
   const pyodideRef = useRef(null)
 
   useEffect(() => {
@@ -110,7 +112,6 @@ export default function ProblemPage({ params }) {
         }
       }
     }
-
     const script = document.createElement('script')
     script.src = 'https://cdn.jsdelivr.net/pyodide/v0.25.0/full/pyodide.js'
     script.onload = loadPyodide
@@ -121,7 +122,7 @@ export default function ProblemPage({ params }) {
 
   const runCode = async () => {
     if (!pyodideRef.current) {
-      setOutput({ raw: 'Python is still loading... wait a moment and try again.', success: false })
+      setOutput({ raw: 'Python still loading... wait a moment.', success: false })
       return
     }
     setRunning(true)
@@ -133,15 +134,41 @@ export default function ProblemPage({ params }) {
         printOutput.push(args.join(' '))
       })
       await py.runPythonAsync(code)
-      if (printOutput.length > 0) {
-        setOutput({ raw: printOutput.join('\n'), success: true })
-      } else {
-        setOutput({ raw: 'Code ran but no output. Add a print() statement.', success: false })
-      }
+      setOutput({ raw: printOutput.length > 0 ? printOutput.join('\n') : 'Code ran but no output. Add a print() statement.', success: printOutput.length > 0 })
     } catch (e) {
       setOutput({ raw: e.message, success: false })
     }
     setRunning(false)
+  }
+
+  const getHint = async () => {
+    setHintLoading(true)
+    setHint('')
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.NEXT_PUBLIC_GEMINI_API_KEY}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              parts: [{
+                text: `You are a coding mentor. The student is solving: "${problem.title}".
+Problem: ${problem.description}
+Their code:
+${code}
+Give a short Socratic hint (2-3 sentences). Do NOT give the answer. Ask a guiding question. Be encouraging.`
+              }]
+            }]
+          })
+        }
+      )
+      const data = await res.json()
+      setHint(data.candidates?.[0]?.content?.parts?.[0]?.text || 'Think about the problem step by step!')
+    } catch {
+      setHint('Think about what data structure could help you track what you have seen so far.')
+    }
+    setHintLoading(false)
   }
 
   const diffColor = problem.difficulty === 'Easy' ? '#10b981' : '#f59e0b'
@@ -149,6 +176,8 @@ export default function ProblemPage({ params }) {
 
   return (
     <div style={{height:'100vh', display:'flex', flexDirection:'column', background:'#0f172a', overflow:'hidden'}}>
+
+      {/* Top bar */}
       <div style={{background:'#1e293b', borderBottom:'1px solid #334155', padding:'0 20px', height:'48px', display:'flex', alignItems:'center', gap:'16px', flexShrink:0}}>
         <a href="/problems" style={{color:'#6366f1', fontWeight:'700', fontSize:'16px', textDecoration:'none'}}>CodeLab</a>
         <span style={{color:'#334155'}}>›</span>
@@ -156,9 +185,13 @@ export default function ProblemPage({ params }) {
         <div style={{flex:1}}></div>
         <span style={{fontSize:'12px', fontWeight:'500', padding:'3px 10px', borderRadius:'20px', background:diffBg, color:diffColor, border:`1px solid ${diffColor}33`}}>{problem.difficulty}</span>
         <span style={{fontSize:'12px', color:'#64748b'}}>{problem.company}</span>
+        <a href="/dashboard" style={{fontSize:'12px', color:'#6366f1', textDecoration:'none', border:'1px solid #334155', padding:'4px 12px', borderRadius:'6px'}}>Dashboard</a>
       </div>
 
+      {/* Main layout */}
       <div style={{display:'flex', flex:1, overflow:'hidden'}}>
+
+        {/* Left panel */}
         <div style={{width:'380px', background:'#1e293b', borderRight:'1px solid #334155', display:'flex', flexDirection:'column', flexShrink:0}}>
           <div style={{display:'flex', borderBottom:'1px solid #334155'}}>
             {['problem','examples'].map(t => (
@@ -185,6 +218,7 @@ export default function ProblemPage({ params }) {
           </div>
         </div>
 
+        {/* Editor */}
         <div style={{flex:1, display:'flex', flexDirection:'column', overflow:'hidden'}}>
           <div style={{background:'#1e293b', borderBottom:'1px solid #334155', padding:'8px 16px', display:'flex', alignItems:'center', gap:'10px'}}>
             <div style={{background:'#0f172a', border:'1px solid #334155', borderRadius:'6px', padding:'4px 12px', fontSize:'12px', color:'#94a3b8'}}>Python 3</div>
@@ -192,7 +226,7 @@ export default function ProblemPage({ params }) {
               {pyodideReady ? '● Python ready' : '● Loading Python...'}
             </div>
             <div style={{flex:1}}></div>
-            <button onClick={runCode} disabled={running || !pyodideReady} style={{background:'rgba(16,185,129,0.12)', border:'1px solid rgba(16,185,129,0.25)', color:'#10b981', fontSize:'13px', fontWeight:'500', padding:'6px 20px', borderRadius:'6px', cursor:'pointer', opacity: (running || !pyodideReady) ? 0.6 : 1}}>
+            <button onClick={runCode} disabled={running || !pyodideReady} style={{background:'rgba(16,185,129,0.12)', border:'1px solid rgba(16,185,129,0.25)', color:'#10b981', fontSize:'13px', fontWeight:'500', padding:'6px 20px', borderRadius:'6px', cursor:'pointer', opacity:(running||!pyodideReady)?0.6:1}}>
               {running ? '⏳ Running...' : '▶ Run Code'}
             </button>
             <button style={{background:'#6366f1', border:'none', color:'white', fontSize:'13px', fontWeight:'500', padding:'6px 20px', borderRadius:'6px', cursor:'pointer'}}>
@@ -228,6 +262,24 @@ export default function ProblemPage({ params }) {
           )}
         </div>
       </div>
+
+      {/* AI Mentor floating button */}
+      <div style={{position:'fixed', bottom:'20px', right:'20px', width:'320px', zIndex:100}}>
+        {hint && (
+          <div style={{background:'#1e293b', border:'1px solid #6366f1', borderRadius:'12px', padding:'16px', marginBottom:'10px', boxShadow:'0 4px 24px rgba(99,102,241,0.2)'}}>
+            <div style={{fontSize:'11px', color:'#6366f1', fontWeight:'600', marginBottom:'8px', textTransform:'uppercase', letterSpacing:'0.05em'}}>🤖 AI Mentor</div>
+            <p style={{fontSize:'13px', color:'#e2e8f0', lineHeight:'1.6'}}>{hint}</p>
+            <button onClick={() => setHint('')} style={{marginTop:'10px', fontSize:'11px', color:'#64748b', background:'none', border:'none', cursor:'pointer'}}>Dismiss</button>
+          </div>
+        )}
+        <button
+          onClick={getHint}
+          disabled={hintLoading}
+          style={{width:'100%', background:'linear-gradient(135deg, #6366f1, #8b5cf6)', border:'none', color:'white', padding:'10px 20px', borderRadius:'10px', fontSize:'13px', fontWeight:'600', cursor:'pointer', opacity:hintLoading?0.7:1, boxShadow:'0 4px 14px rgba(99,102,241,0.4)'}}>
+          {hintLoading ? '🤔 Thinking...' : '💡 Get AI Hint'}
+        </button>
+      </div>
+
     </div>
   )
 }
