@@ -54,7 +54,7 @@ export default function Home() {
           ))}
         </div>
 
-        <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(200px, 1fr))', gap:'1px', maxWidth:'860px', width:'100%', background:'rgba(255,255,255,0.06)', borderRadius:'14px', overflow:'hidden', border:'1px solid rgba(255,255,255,0.06)'}}>
+       <div style={{display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(200px, 1fr))', gap:'12px', maxWidth:'860px', width:'100%'}}>
           {[
             { icon:'⌨️', title:'In-browser IDE', desc:'Write and run Python instantly. Zero setup, zero install.' },
             { icon:'🤖', title:'AI mentor', desc:'Stuck? Get a Socratic hint. Never the answer — always a nudge.' },
