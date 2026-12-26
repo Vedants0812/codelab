@@ -2,6 +2,7 @@
   "name": "codelab",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "gen": "tsx scripts/embed-tracer.ts",
     "gen:hero": "tsx scripts/hero-trace.ts",
@@ -13,7 +14,8 @@
     "lint": "eslint",
     "type-check": "tsc --noEmit",
     "pretest": "npm run gen",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:browser": "playwright test"
   },
   "engines": {
     "node": ">=22"
@@ -33,6 +35,8 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
