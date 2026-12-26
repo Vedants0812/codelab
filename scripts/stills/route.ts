@@ -3,7 +3,8 @@ import { EXAMPLES } from '@/engine/examples';
 
 export async function POST(req: Request) {
   const { slug, image } = await req.json();
-  if (process.env.NODE_ENV !== 'development' || !EXAMPLES.some(e => e.slug === slug)) return new Response(null, { status: 404 });
-  await writeFile(`public/examples/${slug}.webp`, Buffer.from(image.split(',')[1], 'base64'));
+  const share = slug === 'share';
+  if (process.env.NODE_ENV !== 'development' || (!share && !EXAMPLES.some(e => e.slug === slug))) return new Response(null, { status: 404 });
+  await writeFile(share ? 'app/opengraph-image.jpg' : `public/examples/${slug}.webp`, Buffer.from(image.split(',')[1], 'base64'));
   return new Response('ok');
 }

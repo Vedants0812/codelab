@@ -5,8 +5,9 @@ import { EXAMPLES } from '@/engine/examples';
 import { loadRecorded } from '@/engine/recorded';
 import { shapeOf } from '@/engine/shape';
 import { courseOf } from '@/engine/track';
+import { shareImage } from './share';
 
-/** Photographs every example's own run. See the README beside this file. */
+/** Photographs every example's own run, and the picture for shared links. See the README beside this file. */
 export default function Stills() {
   const box = useRef<HTMLDivElement>(null);
   const [log, setLog] = useState('');
@@ -26,6 +27,7 @@ export default function Stills() {
       scene.dispose();
       setLog(l => `${l} ${e.slug}`);
     }
+    await fetch('/dev-stills/save', { method: 'POST', body: JSON.stringify({ slug: 'share', image: await shareImage(box.current!) }) });
     setLog(l => `${l} done`);
   };
   return <main style={{ padding: 100 }}><button className="btn" onClick={shoot}>Shoot</button><p id="log">{log}</p><div ref={box} /></main>;

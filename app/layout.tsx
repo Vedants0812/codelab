@@ -7,10 +7,16 @@ import './globals.css';
 const sans = Geist({ subsets: ['latin'], variable: '--font-sans' });
 const mono = Geist_Mono({ subsets: ['latin'], variable: '--font-mono' });
 
+const title = 'CodeLab: see exactly what your code does';
+const description = 'Paste any Python program. Watch it run, read every step in plain English, then find what breaks it and what slows it down. Free, no sign-up.';
+
 export const metadata: Metadata = {
   metadataBase: new URL('https://codelab-six-tau.vercel.app'),
-  title: { default: 'CodeLab: see exactly what your code does', template: '%s | CodeLab' },
-  description: 'Paste any Python program. Watch it run, read every step in plain English, then find what breaks it and what slows it down. Free, no sign-up.',
+  title: { default: title, template: '%s | CodeLab' },
+  description,
+  // The picture comes from opengraph-image.jpg. See scripts/stills.
+  openGraph: { type: 'website', siteName: 'CodeLab', title, description },
+  twitter: { card: 'summary_large_image', title, description },
 };
 export const viewport: Viewport = { themeColor: '#07090c' };
 
