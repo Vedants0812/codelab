@@ -1,4 +1,4 @@
-import type { Point } from './types';
+import type { Point, Unit } from './types';
 import { classify, type Growth } from './growth';
 
 const PER_SECOND = 10_000_000; // Lines of simple Python a laptop runs in a second, roughly.
@@ -16,7 +16,7 @@ const SAY: Record<Growth['key'], string> = {
 };
 
 /** Turns measured line counts into plain sentences. */
-export function speedOf(points: Point[], unit: 'items' | 'letters' | 'number'): Speed {
+export function speedOf(points: Point[], unit: Unit): Speed {
   const growth = classify(points);
   const big = unit === 'number' && growth.key === 'exp' ? 60 : 100_000;
   return { growth, from: points[0], to: points[points.length - 1], big, wait: duration(Math.max(growth.predict(big), 1) / PER_SECOND), say: SAY[growth.key] };

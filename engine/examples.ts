@@ -1,4 +1,11 @@
-export interface Example { slug: string; title: string; trap: string; code: string }
+export interface Example {
+  slug: string;
+  title: string;
+  trap: string;
+  code: string;
+  /** Another version to try in Compare. */
+  against?: { about: string; code: string };
+}
 
 /** `trap` is the thing people get wrong about each one. */
 export const EXAMPLES: Example[] = [
@@ -61,6 +68,22 @@ print(third)
 
 print(binary_search([3, 8, 12, 17, 25, 31, 40], 31))
 `,
+    against: {
+      about: 'This version has one character changed on the while line',
+      code: `def binary_search(nums, target):
+    low = 0
+    high = len(nums) - 1
+    while low < high:
+        mid = (low + high) // 2
+        if nums[mid] == target:
+            return mid
+        if nums[mid] < target:
+            low = mid + 1
+        else:
+            high = mid - 1
+    return -1
+`,
+    },
   },
   {
     slug: 'fibonacci', title: 'Fibonacci, recursively', trap: 'How many calls does it make?',
@@ -73,6 +96,15 @@ print(binary_search([3, 8, 12, 17, 25, 31, 40], 31))
 
 print(fib(5))
 `,
+    against: {
+      about: 'This version uses a loop instead of calling itself',
+      code: `def fib(n):
+    a, b = 0, 1
+    for _ in range(n):
+        a, b = b, a + b
+    return a
+`,
+    },
   },
   {
     slug: 'bubble-sort', title: 'Bubble sort', trap: 'What does each pass finish?',
@@ -91,6 +123,26 @@ print(fib(5))
 
 print(bubble_sort([5, 1, 4, 2, 3]))
 `,
+    against: {
+      about: 'This version is a merge sort, which splits the list in half',
+      code: `def merge_sort(nums):
+    if len(nums) < 2:
+        return nums
+    mid = len(nums) // 2
+    left = merge_sort(nums[:mid])
+    right = merge_sort(nums[mid:])
+    out = []
+    i = j = 0
+    while i < len(left) and j < len(right):
+        if left[i] <= right[j]:
+            out.append(left[i])
+            i += 1
+        else:
+            out.append(right[j])
+            j += 1
+    return out + left[i:] + right[j:]
+`,
+    },
   },
   {
     slug: 'brackets', title: 'Balanced brackets', trap: 'What is left on the stack?',
@@ -108,6 +160,15 @@ print(bubble_sort([5, 1, 4, 2, 3]))
 print(balanced("{[()]}"))
 print(balanced("([)]"))
 `,
+    against: {
+      about: 'This version only counts the brackets',
+      code: `def balanced(text):
+    for left, right in ["()", "[]", "{}"]:
+        if text.count(left) != text.count(right):
+            return False
+    return True
+`,
+    },
   },
   {
     slug: 'linked-list', title: 'Reverse a linked list', trap: 'Why save the next node first?',
@@ -158,6 +219,48 @@ classes = {"A": [70, 90], "B": [55, 65, 60], "C": []}
 for name, marks in classes.items():
     result = average(marks)
     print(name, result)
+`,
+    against: {
+      about: 'This version checks for an empty class first',
+      code: `def average(marks):
+    if not marks:
+        return 0
+    return sum(marks) / len(marks)
+`,
+    },
+  },
+  {
+    slug: 'array-slice', title: 'The slice that isn’t a copy', trap: 'numpy shares, lists don’t',
+    code: `import numpy as np
+
+marks = np.array([71, 64, 88, 95])
+top = marks[:2]
+top[0] = 0
+
+safe = marks[:2].copy()
+safe[1] = 100
+
+print(marks)
+print(safe)
+`,
+  },
+  {
+    slug: 'pass-list', title: 'Who passed?', trap: 'Which rows does pandas keep?',
+    code: `import pandas as pd
+
+def passed(table, cutoff):
+    good = table[table["marks"] >= cutoff]
+    found = []
+    for name in good["name"]:
+        found.append(name)
+    return found
+
+names = ["Asha", "Ravi", "Meera", "Kabir"]
+marks = [91, 38, 74, 55]
+df = pd.DataFrame({"name": names, "marks": marks})
+
+print(passed(df, 60))
+print(passed(df, 40))
 `,
   },
 ];

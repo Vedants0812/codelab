@@ -7,7 +7,7 @@ import { duration, speedOf } from '../engine/speed';
 import { blocked, clearShot, courseOf, FIRST_SHOT } from '../engine/track';
 import { shapeOf } from '../engine/shape';
 import type { GrowthKey } from '../engine/growth';
-import { breakIt, grow, run, trace } from './py';
+import { breakIt, grow, python, run, trace } from './py';
 
 const example = (slug: string) => EXAMPLES.find(e => e.slug === slug)!.code;
 const story = async (code: string) => { const t = await run(code); return t.steps.map((_, i) => explain(t, i)); };
@@ -66,6 +66,15 @@ test('break it works on class methods and says when there is nothing to test', a
   assert.equal((await breakIt('x = 1')).ok, false);
 });
 
+test('break it does not blame correct code for a big number', async () => {
+  for (const code of ['def f(n):\n    return 1 if n < 2 else n * f(n - 1)\nprint(f(5))', 'def f(n):\n    t = 0\n    for i in range(n):\n        t += i\n    return t\nprint(f(80))']) {
+    const r = await breakIt(code);
+    assert.ok(r.ok && !r.tries.some(x => /bigger/.test(x.what) && (x.error || x.endless)), code);
+  }
+  const never = await breakIt('def f(n):\n    return 1 if n == 0 else n * f(n - 1)\nprint(f(5))');
+  assert.ok(never.ok && never.tries.some(x => x.call === 'f(-5)' && x.error?.type === 'RecursionError'));
+});
+
 const GROWS: [string, string, GrowthKey][] = [
   ['two sum', example('two-sum'), 'linear'],
   ['binary search', example('binary-search'), 'log'],
@@ -79,7 +88,40 @@ const GROWS: [string, string, GrowthKey][] = [
   ['count up', 'def up(n):\n    t = 0\n    for i in range(n):\n        t += i\n    return t\nup(9)', 'linear'],
   ['halving', 'def half(n):\n    c = 0\n    while n > 1:\n        n //= 2\n        c += 1\n    return c\nhalf(40)', 'log'],
   ['merge sort', 'def ms(a):\n    if len(a) < 2:\n        return a\n    m = len(a) // 2\n    l = ms(a[:m])\n    r = ms(a[m:])\n    out = []\n    i = 0\n    j = 0\n    while i < len(l) and j < len(r):\n        if l[i] <= r[j]:\n            out.append(l[i])\n            i += 1\n        else:\n            out.append(r[j])\n            j += 1\n    return out + l[i:] + r[j:]\nms([3, 1, 2])', 'nlogn'],
+  // Work hidden inside built-ins has to count too.
+  ['sum()', 'def f(xs):\n    return sum(xs) / len(xs)\nf([3, 1, 2])', 'linear'],
+  ['sorted()', 'def f(xs):\n    return sorted(xs)[-1]\nf([3, 1, 2])', 'nlogn'],
+  ['.sort()', 'def f(xs):\n    xs.sort()\n    return xs[0]\nf([3, 1, 2])', 'nlogn'],
+  ['in a list, in a loop', 'def f(xs):\n    seen = []\n    for x in xs:\n        if x not in seen:\n            seen.append(x)\n    return seen\nf([3, 1, 2])', 'quad'],
+  ['in a set, in a loop', 'def f(xs):\n    seen = set()\n    for x in xs:\n        if x not in seen:\n            seen.add(x)\n    return seen\nf([3, 1, 2])', 'linear'],
+  ['count() in a loop', 'def f(xs):\n    return [x for x in xs if xs.count(x) > 1]\nf([3, 1, 2])', 'quad'],
+  ['a set of everything', 'def f(xs):\n    return len(set(xs)) != len(xs)\nf([3, 1, 2])', 'linear'],
+  ['a comprehension', 'def f(xs):\n    return [x * 2 for x in xs]\nf([3, 1, 2])', 'linear'],
+  ['any() of a generator', 'def f(xs):\n    return any(x < 0 for x in xs)\nf([3, 1, 2])', 'linear'],
+  ['sum() of a map', 'def f(xs):\n    return sum(map(abs, xs))\nf([3, 1, 2])', 'linear'],
+  ['pop(0) in a loop', 'def f(xs):\n    t = 0\n    while xs:\n        t += xs.pop(0)\n    return t\nf([3, 1, 2])', 'quad'],
+  ['pop() in a loop', 'def f(xs):\n    t = 0\n    while xs:\n        t += xs.pop()\n    return t\nf([3, 1, 2])', 'linear'],
+  ['recursion on a slice', 'def f(xs):\n    if not xs:\n        return 0\n    return xs[0] + f(xs[1:])\nf([3, 1, 2])', 'quad'],
+  ['reversing text', 'def f(s):\n    return s == s[::-1]\nf("level")', 'linear'],
+  ['a user function called sum', 'def sum(xs):\n    return xs[0]\ndef f(xs):\n    return sum(xs)\nf([3, 1, 2])', 'const'],
 ];
+
+test('counting hidden work never changes what a program does', async () => {
+  const py = await python();
+  py.runPython(`
+def _both_ways(source):
+    said = []
+    for weigh in (False, True):
+        calls, scope = _find_calls(source, "", weigh)
+        said.append(repr([_outcome(c, c["args"])["result"] for c in calls]))
+    return json.dumps(said)`);
+  const both = (code: string) => JSON.parse(py.globals.get('_both_ways')(code)) as [string, string];
+  for (const code of [...GROWS.map(g => g[1]), ...EXAMPLES.filter(e => !/import/.test(e.code)).map(e => e.code)]) {
+    const [plain, weighed] = both(code);
+    assert.equal(weighed.replace(/0x\w+/g, ''), plain.replace(/0x\w+/g, ''), code);
+  }
+});
+
 test('time it recognises how work grows', async () => {
   const wrong: string[] = [];
   for (const [name, code, want] of GROWS) {

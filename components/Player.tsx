@@ -5,17 +5,19 @@ import { colorVars, tokenize } from '@/engine/highlight';
 import { makeQuestions } from '@/engine/questions';
 import { loadProbes } from '@/engine/recorded';
 import { score } from '@/engine/report';
-import { breakIt, grow } from '@/engine/runner';
+import { breakIt, compare, grow } from '@/engine/runner';
 import type { Trace } from '@/engine/types';
 import { CodeLines } from './CodeLines';
 import { Memory } from './Memory';
 import { Rich } from './Rich';
-import { BreakIt, Story, TimeIt, useProbe } from './Tools';
+import { BreakIt, CompareIt, Story, TimeIt, useProbe, type Rival } from './Tools';
 import { World, type Insets, type View } from './world/World';
 
 const ROW = 28;
-export type Tool = 'watch' | 'explain' | 'quiz' | 'break' | 'time';
-const TOOLS: [Tool, string][] = [['watch', 'Watch'], ['explain', 'Explain'], ['quiz', 'Quiz me'], ['break', 'Break it'], ['time', 'Time it']];
+export type Tool = 'watch' | 'explain' | 'quiz' | 'break' | 'time' | 'compare';
+/** Where to come back to after replaying one input. */
+export interface Back { tool: Tool; rival?: Rival }
+const TOOLS: [Tool, string][] = [['watch', 'Watch'], ['explain', 'Explain'], ['quiz', 'Quiz me'], ['break', 'Break it'], ['time', 'Time it'], ['compare', 'Compare']];
 const VIEWS: [View, string][] = [['chase', 'Follow'], ['seat', 'On the track'], ['orbit', 'Whole run']];
 const PACE = { slow: 1700, normal: 750, fast: 170 };
 
@@ -32,21 +34,24 @@ interface Props {
   stdin: string;
   /** Set for a built-in example, whose tool results are already recorded. */
   slug?: string;
-  tool?: Tool;
+  /** Another version of the program to offer in Compare. */
+  against?: { about: string; code: string };
+  back?: Back;
   actions: ReactNode;
   share: (picks: number[]) => ReactNode;
-  onReplay: (code: string, title: string) => void;
+  onReplay: (code: string, title: string, back: Back) => void;
 }
 
-/** One run of a program, played back, with five ways to look at it. */
-export function Player({ title, source, trace: t, stdin, slug, tool: first = 'watch', actions, share, onReplay }: Props) {
+/** One run of a program, played back, with six ways to look at it. */
+export function Player({ title, source, trace: t, stdin, slug, against, back, actions, share, onReplay }: Props) {
   const all = useMemo(() => makeQuestions(t, source), [t, source]);
   const colors = useMemo(() => colorVars(t), [t]);
   const lines = useMemo(() => tokenize(source, colors), [source, colors]);
   const last = t.steps.length - 1;
   const wide = useWide();
 
-  const [tool, setTool] = useState<Tool>(first);
+  const [tool, setTool] = useState<Tool>(back?.tool ?? 'watch');
+  const [rival, setRival] = useState<Rival>(back?.rival ?? { text: against?.code ?? '', result: null });
   const [view, setView] = useState<View>('chase');
   const [pace, setPace] = useState<keyof typeof PACE>('normal');
   const [picks, setPicks] = useState<number[]>(() => all.map(() => -1));
@@ -148,7 +153,7 @@ export function Player({ title, source, trace: t, stdin, slug, tool: first = 'wa
 
       <section className="run-code" aria-label="Code">
         <div className="run-title"><h1>{title}</h1>{actions}</div>
-        <div className="code-box" ref={codeBox}>
+        <div className="code-box" ref={codeBox} tabIndex={0} role="group" aria-label="Program">
           <CodeLines lines={lines} now={step.ev === 'end' ? null : step.line} error={step.ev === 'error'} />
         </div>
         {out && <div className="output"><h2>Printed so far</h2><pre>{out}</pre></div>}
@@ -161,7 +166,7 @@ export function Player({ title, source, trace: t, stdin, slug, tool: first = 'wa
       </div>
 
       <section className="run-bar" aria-label="Playback">
-        <p className="caption">{at > 0 && <span className="caption-line">Line {t.steps[at - 1].line}</span>}<Rich text={explain(t, at)} colors={colors} /></p>
+        <p className="caption" aria-live={playing ? 'off' : 'polite'}>{at > 0 && <span className="caption-line">Line {t.steps[at - 1].line}</span>}<Rich text={explain(t, at)} colors={colors} /></p>
         <div className="transport">
           <button type="button" className="btn-icon" onClick={() => seek(at - 1)} disabled={at === 0} aria-label="Back one step"><Icon d="M15 5 8 12l7 7" /></button>
           <button type="button" className="btn-icon btn-play" onClick={toggle} disabled={blocked} aria-label={playing ? 'Pause' : 'Play'}>
@@ -180,21 +185,28 @@ export function Player({ title, source, trace: t, stdin, slug, tool: first = 'wa
         <div className="tabs" role="group" aria-label="Choose a tool">
           {TOOLS.map(([k, name]) => <button type="button" key={k} aria-pressed={tool === k} onClick={() => choose(k)}>{name}</button>)}
         </div>
-        <div className="side-body" data-tool={tool}>
+        <div className="side-body" data-tool={tool} tabIndex={0} role="group" aria-label={TOOLS.find(([k]) => k === tool)![1]}>
           {step.ev === 'error' && t.error && <p className="crash"><strong>{t.error.type} on line {t.error.line}.</strong> {plainError(t.error.type)}<br /><code>{t.error.message}</code></p>}
           {at === last && t.truncated && <p className="crash"><strong>Stopped after {last + 1} steps.</strong> This may be a loop that never ends. Look at what its condition checks.</p>}
 
           {tool === 'watch' && <Memory trace={t} at={at} colors={colors} />}
           {tool === 'explain' && <Story trace={t} at={at} colors={colors} onSeek={seek} />}
-          {tool === 'break' && <Break {...{ source, stdin, slug, onReplay }} />}
+          {tool === 'break' && <Break {...{ source, stdin, slug }} onReplay={(c, name) => onReplay(c, name, { tool, rival })} />}
           {tool === 'time' && <Time {...{ source, stdin, slug }} />}
+          {tool === 'compare' && (
+            <CompareIt
+              rival={rival} about={rival.text === against?.code ? against.about : undefined} onChange={setRival}
+              onCompare={async text => (slug && text === against?.code && (await loadProbes())[slug].compare) || compare(source, text, stdin)}
+              onReplay={(c, name) => onReplay(c, name, { tool, rival })}
+            />
+          )}
 
           {tool === 'quiz' && !all.length && <p>There’s nothing to ask about this one. Try a program with a loop, a function or an if.</p>}
           {quiz && !q && !done && <p className="working">Keep watching. It stops when there’s a question.</p>}
           {q && asking !== null && (
             <div className="ask" key={asking} ref={askBox}>
               <p className="ask-n">Question {asking + 1} of {all.length}</p>
-              <h3><Rich text={q.ask} colors={colors} /></h3>
+              <h2><Rich text={q.ask} colors={colors} /></h2>
               <div className="options">
                 {q.options.map((o, i) => {
                   const state = answered === null ? undefined : i === q.answer ? 'right' : i === picks[asking] ? 'wrong' : 'rest';
@@ -215,7 +227,7 @@ export function Player({ title, source, trace: t, stdin, slug, tool: first = 'wa
           )}
           {done && (
             <div className="ask" ref={askBox}>
-              <h3>You predicted {score(all, picks)} of {all.length} correctly</h3>
+              <h2>You predicted {score(all, picks)} of {all.length} correctly</h2>
               {share(picks)}
               <button type="button" className="link" onClick={again}>Start again</button>
             </div>
@@ -227,7 +239,7 @@ export function Player({ title, source, trace: t, stdin, slug, tool: first = 'wa
   );
 }
 
-interface ProbeProps { source: string; stdin: string; slug?: string; onReplay?: Props['onReplay'] }
+interface ProbeProps { source: string; stdin: string; slug?: string; onReplay?: (code: string, title: string) => void }
 function Break({ source, stdin, slug, onReplay }: ProbeProps) {
   return <BreakIt result={useProbe(() => (slug ? loadProbes().then(p => p[slug].break) : breakIt(source, stdin)))} onReplay={onReplay} />;
 }

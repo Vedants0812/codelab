@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { shapeOf } from '@/engine/shape';
 import { courseOf } from '@/engine/track';
 import type { Trace } from '@/engine/types';
-import { show, topFrame, varsOf } from '@/engine/values';
+import { show, tableSize, topFrame, varsOf } from '@/engine/values';
 import type { Insets, Tag, TrackScene, View } from './scene';
 
 export type { View, Insets } from './scene';
@@ -18,7 +18,7 @@ function latest(t: Trace, at: number, colors: Map<string, string>): Tag | null {
     const old = i && topFrame(t.steps[i - 1]).id === id ? varsOf(t, t.steps[i - 1]) : null;
     if (!old && i !== 0 && topFrame(t.steps[i]).vars.length === 0) return null;
     for (const [k, v] of [...varsOf(t, t.steps[i])].reverse())
-      if (k !== 'self' && (!old || old.get(k) !== v)) return { name: k, value: varsOf(t, t.steps[at]).get(k) ?? v, color: colors.get(k) ?? '#eef1f5' };
+      if (k !== 'self' && (!old || old.get(k) !== v)) return { name: k, value: tableSize(t, t.steps[at], topFrame(t.steps[at]).vars.find(x => x[0] === k)?.[1])?.split(' and ')[0] ?? varsOf(t, t.steps[at]).get(k) ?? v, color: colors.get(k) ?? '#eef1f5' };
   }
   return null;
 }

@@ -58,11 +58,12 @@ function nearby(value: string): string[] {
   if (value === 'None') return ['0', 'False', '[]'];
   if (value === '[]') return ['None', '[0]', '[[]]'];
   if (value === '{}') return ['None', '{0}', '[]'];
-  const list = /^\[(.*)\]$/.exec(value);
-  if (list && !/[[({]/.test(list[1])) {
-    const items = list[1].split(', ');
-    const out = [`[${items.slice(0, -1).join(', ')}]`, `[${[...items].reverse().join(', ')}]`];
-    if (items.length > 1) out.push(`[${items.slice(1).join(', ')}]`);
+  const list = /^(array\()?\[(.*)\]\)?$/.exec(value);
+  if (list && !/[[({]/.test(list[2])) {
+    const items = list[2].split(', ');
+    const of = (xs: string[]) => (list[1] ? `array([${xs.join(', ')}])` : `[${xs.join(', ')}]`);
+    const out = [of(items.slice(0, -1)), of([...items].reverse())];
+    if (items.length > 1) out.push(of(items.slice(1)));
     return [...out, 'None'];
   }
   const text = /^'(.*)'$/.exec(value);
@@ -191,7 +192,7 @@ function sharedWith(t: Trace, s: Step, name: string): string {
     const other = frame.vars.find(([k, v]) => k !== name && 'id' in v && v.id === mine.id);
     if (other) return `\`${name}\` and \`${other[0]}\` are two names for one ${deref(t, s, mine)?.type ?? 'object'}.`;
   }
-  return 'It holds something this line changed.';
+  return 'It shares data with something this line changed.';
 }
 
 const unique = (xs: string[]) => [...new Set(xs)];

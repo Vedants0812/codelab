@@ -1,5 +1,5 @@
-import { show, topFrame, varsOf } from './values';
-import type { PyError, Step, Trace } from './types';
+import { show, tableSize, topFrame, varsOf } from './values';
+import type { PyError, Step, Trace, Val } from './types';
 
 /**
  * Says in plain English what just happened to reach step `i`. It only describes the past,
@@ -14,17 +14,18 @@ export function explain(t: Trace, i: number): string {
   const info = t.lines[p.line];
 
   if (s.frames.length > p.frames.length) {
-    const given = now.vars.filter(([k]) => k !== 'self').map(([k, v]) => `\`${k} = ${short(show(t, s, v))}\``);
+    const given = now.vars.filter(([k]) => k !== 'self').map(([k, v]) => { const size = tableSize(t, s, v); return size ? `a table \`${k}\` of ${size}` : `\`${k} = ${short(show(t, s, v))}\``; });
     const again = p.frames.some(f => f.fn === now.fn) ? ' calls itself, now' : ' is called';
     return `\`${now.fn}\`${again}${given.length ? ` with ${list(given)}` : ''}.`;
   }
   if (p.ev === 'return') {
     const value = p.ret ? short(show(t, p, p.ret)) : 'None';
+    const said = p.ret ? say(t, p, p.ret) : '`None`';
     const caller = lastInFrame(t, i - 1, now.id);
     const effect = caller >= 0 && s.ev !== 'return' ? changes(t, t.steps[caller], s) : [];
-    const gave = value === 'None' ? `\`${was.fn}\` finishes without giving anything back` : `\`${was.fn}\` gives back \`${value}\``;
+    const gave = value === 'None' ? `\`${was.fn}\` finishes without giving anything back` : `\`${was.fn}\` gives back ${said}`;
     const shown = s.out > p.out ? printed(t, p, s) : '';
-    return `${gave}${effect.length ? `, so ${list(effect)}` : ''}.${shown ? ` ${shown}` : ''}`;
+    return `${gave}${effect.length ? `, so ${list(effect)}` : ''}.${shown ? ` ${shown}` : ''}${s.ev === 'end' ? ' The program is finished.' : ''}`;
   }
 
   const parts: string[] = [];
@@ -51,13 +52,15 @@ export function explain(t: Trace, i: number): string {
   if (s.out > p.out) parts.push(printed(t, p, s));
   if (s.ev === 'return') {
     const v = s.ret ? short(show(t, s, s.ret)) : 'None';
-    parts.push(v === 'None' && t.lines[s.line]?.kind !== 'return' ? `\`${now.fn}\` reaches its end.` : `\`${now.fn}\` is done. Its answer is \`${v}\`.`);
+    parts.push(v === 'None' && t.lines[s.line]?.kind !== 'return' ? `\`${now.fn}\` reaches its end.` : `\`${now.fn}\` is done. Its answer is ${say(t, s, s.ret!)}.`);
   }
   if (s.ev === 'end') parts.push('The program is finished.');
   return parts.join(' ') || 'That line ran, and no variable changed.';
 }
 
 const short = (v: string) => (v.length > 42 ? `${v.slice(0, 40)}…` : v);
+/** A value ready to go in a sentence. */
+const say = (t: Trace, s: Step, v: Val) => { const size = tableSize(t, s, v); return size ? `a table with ${size}` : `\`${short(show(t, s, v))}\``; };
 const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const sentence = (x: string) => `${x}.`;
 
@@ -79,8 +82,10 @@ function changes(t: Trace, p: Step, s: Step): string[] {
   for (const [k, v] of varsOf(t, s)) {
     const before = old.get(k);
     if (before === v || k === 'self') continue;
-    if (before === undefined) out.push(`\`${k}\` starts as \`${short(v)}\``);
+    const held = topFrame(s).vars.find(x => x[0] === k)![1];
+    if (before === undefined) out.push(`\`${k}\` starts as ${say(t, s, held)}`);
     else if (!names.includes(k)) out.push(`\`${k}\` changes too, because it shares the same data`);
+    else if (tableSize(t, s, held)) out.push(`\`${k}\` is now ${say(t, s, held)}`);
     else out.push(`\`${k}\` goes from \`${short(before)}\` to \`${short(v)}\``);
   }
   return out.slice(0, 3);
@@ -95,9 +100,9 @@ const PLAIN: Record<string, string> = {
   NameError: 'It used a name that was never created.',
   UnboundLocalError: 'It used a variable before giving it a value.',
   AttributeError: 'It asked a value for something it doesn’t have.',
-  RecursionError: 'The function kept calling itself and never stopped.',
+  RecursionError: 'The function was still calling itself 300 calls deep. Either it never stops, or the input is too big.',
   EOFError: 'It asked for more input than there was.',
-  ModuleNotFoundError: 'It needs a library that isn’t available here. Only Python’s own library works.',
+  ModuleNotFoundError: 'It needs a library that CodeLab can’t load. Python’s own library, numpy and pandas all work.',
   AssertionError: 'A check in the code failed.',
   StopIteration: 'It asked for another item after the last one.',
 };

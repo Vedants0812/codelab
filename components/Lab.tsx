@@ -7,13 +7,13 @@ import { trace, warm } from '@/engine/runner';
 import { canShare, decode, encode } from '@/engine/share';
 import type { PyError, Trace } from '@/engine/types';
 import { ExampleCard } from './ExampleCard';
-import { Player, type Tool } from './Player';
+import { Player, type Back } from './Player';
 import { Rich } from './Rich';
 
 const Editor = dynamic(() => import('./Editor'), { ssr: false, loading: () => <div className="editor" /> });
 const DRAFT = 'codelab:draft';
 
-type Run = { key: number; title: string; source: string; trace: Trace; slug?: string; tool?: Tool; from?: Run };
+type Run = { key: number; title: string; source: string; trace: Trace; slug?: string; back?: Back; from?: Run };
 
 export function Lab() {
   const [code, setCode] = useState('');
@@ -68,18 +68,19 @@ export function Lab() {
 
   const back = () => { setRun(null); if (window.location.hash) history.replaceState(null, '', '/lab'); };
 
-  // Replays one input that broke the program, and remembers where to come back to.
-  const replay = async (source: string, title: string) => {
+  // Replays one input on its own, and remembers where to come back to.
+  const replay = async (source: string, title: string, back: Back) => {
     const t = await trace(source, '');
-    if (t.ok) setRun(from => ({ key: Date.now(), title, source, trace: t, from: from ?? undefined }));
+    if (t.ok) setRun(from => ({ key: Date.now(), title, source, trace: t, from: from ? { ...from, back } : undefined }));
   };
 
   if (run) return (
     <main id="main">
       <Player
-        key={run.key} title={run.title} source={run.source} trace={run.trace} stdin={stdin} slug={run.slug} tool={run.tool} onReplay={replay}
+        key={run.key} title={run.title} source={run.source} trace={run.trace} stdin={stdin} slug={run.slug} back={run.back}
+        against={EXAMPLES.find(e => e.slug === run.slug)?.against} onReplay={replay}
         actions={run.from
-          ? <button type="button" className="btn" onClick={() => setRun({ ...run.from!, key: Date.now(), tool: 'break' })}>Back to your program</button>
+          ? <button type="button" className="btn" onClick={() => setRun({ ...run.from!, key: Date.now() })}>Back to your program</button>
           : <button type="button" className="btn" onClick={back}>Edit code</button>}
         share={picks => <Share code={run.source} stdin={run.from ? '' : stdin} picks={picks} />}
       />
@@ -91,7 +92,7 @@ export function Lab() {
     <main className="lab" id="main">
       <div className="lab-edit">
         <section>
-          <div><h1>Paste your code</h1><p className="lede">Any Python program that uses the standard library, with a call that makes it do something.</p></div>
+          <div><h1>Paste your code</h1><p className="lede">Any Python program, numpy and pandas included, with a call that makes it do something.</p></div>
           <Editor value={code} onChange={edit} onRun={start} />
           {needsInput && (
             <label className="stdin">What to type when the program asks for input, one line each
@@ -107,14 +108,14 @@ export function Lab() {
           )}
           <div className="run-row">
             <button type="button" className="btn btn-main btn-big" onClick={start} disabled={busy}>{busy ? 'Running…' : 'Run it'}</button>
-            <p>{busy ? 'The first run loads Python, which can take a few seconds.' : 'Your code runs in this browser tab. It isn’t uploaded.'}</p>
+            <p>{busy ? /\b(numpy|pandas)\b/.test(code) ? 'The first run loads Python and its libraries, which can take up to half a minute.' : 'The first run loads Python, which can take a few seconds.' : 'Your code runs in this browser tab. It isn’t uploaded.'}</p>
           </div>
         </section>
         <section className="examples" aria-labelledby="ex">
           <h2 id="ex">Or open an example</h2>
           <ul>
             {EXAMPLES.map(e => (
-              <li key={e.slug}><button type="button" onClick={() => openExample(e)}><ExampleCard slug={e.slug} title={e.title} trap={e.trap} /></button></li>
+              <li key={e.slug}><button type="button" onClick={() => openExample(e)}><ExampleCard slug={e.slug} title={e.title} trap={e.trap} small /></button></li>
             ))}
           </ul>
         </section>

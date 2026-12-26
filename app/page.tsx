@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { Mark, REPO } from '@/components/Chrome';
+import { Mark, REPO, REPORT } from '@/components/Chrome';
 import { CodeLines } from '@/components/CodeLines';
 import { ExampleCard } from '@/components/ExampleCard';
 import { Hero } from '@/components/Hero';
 import { MiniQuiz } from '@/components/MiniQuiz';
 import { Rich } from '@/components/Rich';
+import { Gave } from '@/components/Tools';
 import { EXAMPLES } from '@/engine/examples';
 import { explain, plainError } from '@/engine/explain';
 import { colorVars, tokenize } from '@/engine/highlight';
@@ -31,7 +32,8 @@ export default function Home() {
   const story = load('shared-list', shared), quiz = load('default-argument', remembers), bug = load('average-bug', buggy);
   const data = probes as unknown as Probes;
   const broken = data['average-bug'].break, slow = data['bubble-sort'].grow, quick = data['binary-search'].grow;
-  if (!broken.ok || !slow.ok || !quick.ok) throw new Error('The recorded examples are out of date. Run npm run gen:hero.');
+  const rivals = data['binary-search'].compare, search = EXAMPLES.find(e => e.slug === 'binary-search')!;
+  if (!broken.ok || !slow.ok || !quick.ok || !rivals?.ok) throw new Error('The recorded examples are out of date. Run npm run gen:hero.');
   const crash = broken.tries.find(a => a.error)!;
   const bubbleSpeed = speedOf(slow.points, slow.unit), searchSpeed = speedOf(quick.points, quick.unit);
   const question = makeQuestions(quiz.trace, quiz.source)[0];
@@ -60,8 +62,19 @@ export default function Home() {
         <Feature title="It tries to break your code" text="Empty lists, negative numbers, repeated items, emoji. You see which inputs crash it and can replay the crash step by step.">
           <CodeLines lines={bug.lines.slice(0, bug.source.split('\n').findIndex(l => !l.trim()))} now={crash.error!.line} error />
           <ul className="tries">
-            <li data-bad="true"><h4>{crash.what}</h4><code className="call">{crash.call}</code><p><strong>{crash.error!.type} on line {crash.error!.line}.</strong> {plainError(crash.error!.type)}</p></li>
-            {broken.tries.filter(a => !a.error).slice(0, 2).map(a => <li key={a.call} data-bad="false"><h4>{a.what}</h4><code className="call">{a.call}</code><p>Gives <code>{a.result}</code></p></li>)}
+            <li data-bad="true"><h3>{crash.what}</h3><code className="call">{crash.call}</code><p><strong>{crash.error!.type} on line {crash.error!.line}.</strong> {plainError(crash.error!.type)}</p></li>
+            {broken.tries.filter(a => !a.error).slice(0, 2).map(a => <li key={a.call} data-bad="false"><h3>{a.what}</h3><code className="call">{a.call}</code><p>Gives <code>{a.result}</code></p></li>)}
+          </ul>
+        </Feature>
+
+        <Feature title="It finds where two versions disagree" text="Paste a friend’s answer, an AI’s answer or your own rewrite. Both run on the same inputs, and you get the simplest one that tells them apart.">
+          <div className="versus">
+            {[['Yours', search.code], ['The other', search.against!.code]].map(([name, text]) => (
+              <div key={name}><h3>{name}</h3><code>{text.split('\n').find(l => l.includes('while'))!.trim()}</code></div>
+            ))}
+          </div>
+          <ul className="tries">
+            {rivals.diffs.slice(0, 2).map(d => <li key={d.mine.call} data-bad="true"><h3><code>{d.mine.call}</code></h3><p>Yours <Gave a={d.mine} />. The other <Gave a={d.theirs} />.</p></li>)}
           </ul>
         </Feature>
 
@@ -75,7 +88,7 @@ export default function Home() {
 
       <section className="examples" id="examples">
         <h2>Open one and try it</h2>
-        <p className="lede">Ten short programs that catch people out. The pictures are the real runs.</p>
+        <p className="lede">Twelve short programs that catch people out. The pictures are the real runs.</p>
         <ul>{EXAMPLES.map(e => <li key={e.slug}><Link href={`/lab#${e.slug}`} prefetch={false}><ExampleCard slug={e.slug} title={e.title} trap={e.trap} /></Link></li>)}</ul>
       </section>
 
@@ -88,7 +101,7 @@ export default function Home() {
         </div>
       </section>
 
-      <footer><Mark /><p>Made by Vedant Suryawanshi in Pune.</p></footer>
+      <footer><Mark /><p>Made by Vedant Suryawanshi in Pune.</p><a href={REPORT}>Found a wrong answer? Tell me</a></footer>
     </main>
   );
 }

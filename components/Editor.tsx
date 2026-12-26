@@ -15,9 +15,9 @@ const look = HighlightStyle.define([
   { tag: tags.comment, class: 'tok-com' },
 ]);
 
-interface Props { value: string; onChange: (v: string) => void; onRun: () => void }
+interface Props { value: string; onChange: (v: string) => void; onRun: () => void; label?: string; hint?: string }
 
-export default function Editor({ value, onChange, onRun }: Props) {
+export default function Editor({ value, onChange, onRun, label = 'Your Python code', hint = 'Paste your Python here' }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const cb = useRef({ onChange, onRun });
@@ -31,8 +31,8 @@ export default function Editor({ value, onChange, onRun }: Props) {
         extensions: [
           keymap.of([{ key: 'Mod-Enter', run: () => { cb.current.onRun(); return true; } }, indentWithTab]),
           minimalSetup, lineNumbers(), python(), indentUnit.of('    '), syntaxHighlighting(look),
-          placeholder('Paste your Python here'),
-          EditorView.contentAttributes.of({ 'aria-label': 'Your Python code' }),
+          placeholder(hint),
+          EditorView.contentAttributes.of({ 'aria-label': `${label}. Press Escape, then Tab, to leave the editor.` }),
           EditorView.updateListener.of(u => { if (u.docChanged) cb.current.onChange(u.state.doc.toString()); }),
         ],
       }),
@@ -48,5 +48,5 @@ export default function Editor({ value, onChange, onRun }: Props) {
     if (v && v.state.doc.toString() !== value) v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: value } });
   }, [value]);
 
-  return <div className="editor" ref={host} />;
+  return <div className="editor" ref={host}><span className="editor-out" aria-hidden="true">Esc then Tab to leave</span></div>;
 }

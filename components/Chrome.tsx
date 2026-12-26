@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 export const REPO = 'https://github.com/Vedants0812/codelab';
+export const REPORT = `${REPO}/issues/new?template=wrong-answer.yml`;
 
 export const Mark = () => (
   <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">

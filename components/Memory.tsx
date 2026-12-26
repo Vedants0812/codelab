@@ -100,6 +100,19 @@ export function Memory({ trace: t, at, colors }: Props) {
 const Name = ({ name, color }: { name: string; color?: string }) => <code className="name" style={{ color }}>{name}</code>;
 
 function Obj({ t, s, o, pointers, color }: { t: Trace; s: Step; o: PoolObj; pointers: Pointer[]; color: (n: string) => string | undefined }) {
+  if (o.k === 'table') {
+    const less = [o.n > o.rows!.length && `${o.n - o.rows!.length} more rows`, o.wide! > o.cols!.length && `${o.wide! - o.cols!.length} more columns`].filter(Boolean);
+    return (
+      <div className="table" tabIndex={0} role="group" aria-label="Table">
+        <table>
+          <thead><tr><td />{o.cols!.map((c, i) => <th key={i} scope="col">{c}</th>)}</tr></thead>
+          <tbody>{o.rows!.map((r, i) => <tr key={i}><th scope="row">{o.index![i]}</th>{r.map((v, j) => <td key={j}>{show(t, s, v)}</td>)}</tr>)}</tbody>
+        </table>
+        {!o.n && <p className="mem-note">No rows</p>}
+        {less.length > 0 && <p className="mem-note">and {less.join(', ')}</p>}
+      </div>
+    );
+  }
   if (o.k === 'dict' || o.k === 'object') {
     if (!o.pairs!.length) return <code className="prim">{o.k === 'dict' ? '{}' : `${o.type}()`}</code>;
     return (

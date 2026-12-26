@@ -11,6 +11,7 @@ import ast
 import builtins
 import collections
 import json
+import random
 import sys
 
 FILENAME = "<codelab>"
@@ -19,6 +20,9 @@ MAX_ITEMS = 60
 MAX_OBJECTS = 120
 MAX_TEXT = 200
 MAX_OUTPUT = 20000
+MAX_DEPTH = 300  # Python allows 1,000, but the browser's own stack can run out before that
+MAX_ROWS = 20  # shown from a pandas table
+MAX_COLS = 12
 CO_OPTIMIZED = 0x1  # set on functions, not on class bodies
 
 
@@ -42,6 +46,57 @@ class _Output:
 
 def _clip(s, n=MAX_TEXT):
     return s if len(s) <= n else s[: n - 1] + "\u2026"
+
+
+def _seed():
+    """Same code, same run: a shared result has to replay exactly, even if it uses random."""
+    random.seed(1)
+    numpy = sys.modules.get("numpy")
+    if numpy:
+        numpy.random.seed(1)
+
+
+def preload(source):
+    """Imports numpy and the like up front, so that loading them isn't part of the program's run."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+            names = [node.module]
+        for name in names:
+            if name.split(".")[0] not in sys.stdlib_module_names:
+                try:
+                    __import__(name)
+                except Exception:
+                    pass  # the program reports this itself when it gets there
+
+
+def _library(o):
+    """What a numpy or pandas value is, without importing either."""
+    t = type(o)
+    root = (t.__module__ or "").split(".")[0]
+    if root == "numpy":
+        if t.__name__ == "ndarray":
+            return "array" if o.ndim else "text"
+        return "scalar" if hasattr(o, "item") and hasattr(o, "dtype") else "text"
+    if root == "pandas":
+        return {"DataFrame": "table", "Series": "column"}.get(t.__name__, "text")
+    return None
+
+
+def _hidden(v):
+    """Tools rather than data: modules, classes and functions."""
+    return isinstance(v, (type(sys), type)) or type(v).__name__ in (
+        "function",
+        "builtin_function_or_method",
+        "ufunc",
+        "_ArrayFunctionDispatcher",
+    )
 
 
 class _Recorder:
@@ -77,11 +132,20 @@ class _Recorder:
                     return {"t": type(o).__name__, "r": _clip(repr(o))}
                 except ValueError:
                     return {"t": "int", "r": "a very large number"}
+        library = _library(o)
+        if library == "scalar" and type(o.item()) is not type(o):
+            return self.value(o.item(), heap)
+        if library in ("scalar", "text"):
+            text = " ".join(repr(o).split())
+            return {"t": "other", "r": type(o).__name__ if " object at 0x" in text else _clip(text, 80)}
         n = self.object_id(o)
         if n in heap:
             return {"t": "ref", "id": n}
         if len(heap) >= MAX_OBJECTS:
             return {"t": "other", "r": "\u2026"}
+        if library:
+            heap[n] = None
+            return self.store(n, getattr(self, library)(o, n, heap), heap)
         kind = self.kind(o)
         if kind is None:
             return {"t": "other", "r": self.label(o)}
@@ -99,6 +163,9 @@ class _Recorder:
                 [self.value(k, heap), self.value(v, heap)] for k, v in pairs[:MAX_ITEMS]
             ]
             rec["n"] = len(pairs)
+        return self.store(n, rec, heap)
+
+    def store(self, n, rec, heap):
         key = json.dumps(rec)
         at = self.pool_index.get(key)
         if at is None:
@@ -106,6 +173,45 @@ class _Recorder:
             self.pool.append(rec)
         heap[n] = at
         return {"t": "ref", "id": n}
+
+    def array(self, o, n, heap):
+        """An array, with its rows as lists. Rows are made fresh each time, so they're known by position."""
+
+        def fill(items, size, where):
+            out = []
+            for i, x in enumerate(items):
+                if isinstance(x, list) and len(size) > 1:
+                    key = where + (i,)
+                    row = self.object_ids.setdefault(key, len(self.object_ids) + 1)
+                    if len(heap) >= MAX_OBJECTS:
+                        break
+                    heap[row] = None
+                    rows = {"k": "list", "type": "list", "items": fill(x, size[1:], key), "n": size[1]}
+                    out.append(self.store(row, rows, heap))
+                else:
+                    out.append(self.value(x, heap))
+            return out
+
+        part = o[tuple(slice(MAX_ITEMS) for _ in o.shape)].tolist()
+        return {"k": "list", "type": "array", "items": fill(part, o.shape, (n,)), "n": o.shape[0]}
+
+    def column(self, o, n, heap):
+        part = o.iloc[:MAX_ITEMS]
+        pairs = [[self.value(k, heap), self.value(v, heap)] for k, v in zip(part.index.tolist(), part.tolist())]
+        return {"k": "dict", "type": "Series", "pairs": pairs, "n": len(o)}
+
+    def table(self, o, n, heap):
+        part = o.iloc[:MAX_ROWS, :MAX_COLS]
+        columns = [[self.value(v, heap) for v in part.iloc[:, i].tolist()] for i in range(part.shape[1])]
+        return {
+            "k": "table",
+            "type": "DataFrame",
+            "cols": [_clip(str(c), 40) for c in part.columns],
+            "index": [_clip(str(i), 40) for i in part.index],
+            "rows": [list(row) for row in zip(*columns)],
+            "n": len(o),
+            "wide": o.shape[1],
+        }
 
     @staticmethod
     def kind(o):
@@ -153,10 +259,7 @@ class _Recorder:
             for name, v in list(f.f_locals.items()):
                 if name.startswith("__") or name == ".0":
                     continue
-                if isinstance(v, (type(sys), type)) or type(v).__name__ in (
-                    "function",
-                    "builtin_function_or_method",
-                ):
+                if _hidden(v):
                     continue
                 shown.append([name, self.value(v, heap)])
             frames.append({
@@ -330,6 +433,8 @@ def trace_program(source, stdin=""):
             "error": {"type": type(e).__name__, "message": str(e) or "This code can't be read.", "line": 1},
         })
 
+    preload(source)
+    _seed()
     out = _Output()
     rec = _Recorder(out)
     pending = stdin.split("\n") if stdin else []
@@ -344,11 +449,12 @@ def trace_program(source, stdin=""):
 
     scope = {"__name__": "__main__", "__builtins__": builtins}
     real_input, real_out, real_err = builtins.input, sys.stdout, sys.stderr
-    old_limit = sys.getrecursionlimit()
+    old_limit, set_limit = sys.getrecursionlimit(), sys.setrecursionlimit
     builtins.input, sys.stdout, sys.stderr = read_input, out, out
     error = None
     try:
-        sys.setrecursionlimit(300)
+        set_limit(MAX_DEPTH)
+        sys.setrecursionlimit = lambda n: None
         sys.settrace(rec.trace)
         exec(code, scope)
     except _Stop:
@@ -367,17 +473,15 @@ def trace_program(source, stdin=""):
             rec.steps.append(rec.error_step)
     finally:
         sys.settrace(None)
-        sys.setrecursionlimit(old_limit)
+        sys.setrecursionlimit = set_limit
+        set_limit(old_limit)
         builtins.input, sys.stdout, sys.stderr = real_input, real_out, real_err
 
     if error is None and not rec.truncated and rec.steps:
         heap = {}
         shown = []
         for name, v in scope.items():
-            if name.startswith("__") or isinstance(v, (type(sys), type)) or type(v).__name__ in (
-                "function",
-                "builtin_function_or_method",
-            ):
+            if name.startswith("__") or _hidden(v):
                 continue
             shown.append([name, rec.value(v, heap)])
         last = rec.steps[-1]

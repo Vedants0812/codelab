@@ -58,6 +58,10 @@ export class TrackScene {
   private shot = FIRST_SHOT; private swing = { ...FIRST_SHOT }; private aimed = -1;
   private eye = new Vector3(); private look = new Vector3(); private snap = true;
   private clock = 0; private last = 0; private raf = 0; private visible = true;
+  private calm = 0; private settled = false;
+  private quality = 0; private slow = 0;
+  private mirror?: Object3D; private ground!: MeshStandardMaterial;
+  private key = new DirectionalLight('#eaf0ff', 0.9);
   private size = new Vector2();
   private ro: ResizeObserver; private io: IntersectionObserver;
   private mono: string;
@@ -98,17 +102,18 @@ export class TrackScene {
   // ---- What the page tells the scene ----
 
   goTo(step: number, jump = false) {
-    this.target = step;
+    this.target = step; this.wake();
     if (step < this.course.steps - 1) this.loose = null;
     if (jump || this.opts.still) { this.p = step; this.speed = 0; }
   }
-  setView(v: View) { this.view = v; if (this.opts.still) this.snap = true; }
+  setView(v: View) { this.view = v; if (this.opts.still) this.snap = true; this.wake(); }
   /** Labels on calls that haven't happened yet. Off during the quiz, because they hold answers. */
-  setAhead(on: boolean) { this.ahead = on; }
+  setAhead(on: boolean) { this.ahead = on; this.wake(); }
   setInsets(i: Insets) { this.insets = i; this.resize(); }
   drag(dx: number, dy: number) {
     this.turn -= dx * 0.006;
     this.tilt = clamp(this.tilt + dy * 0.004, 0.1, 1.4);
+    this.wake();
   }
   /** The variable that changed most recently, shown beside the ball. */
   setTag(t: Tag | null) {
@@ -117,6 +122,7 @@ export class TrackScene {
     this.tag.text = text;
     if (t) this.pill(this.tag.ctx, [[t.name, t.color, 600], [t.value.length > 18 ? `${t.value.slice(0, 17)}…` : t.value, '#eef1f5', 500]]);
     this.tag.tex.needsUpdate = true;
+    this.wake();
   }
   /** Draws one frame from a chosen angle. Used by scripts/stills to make the example pictures. */
   snapshot(step: number, turn: number, tilt: number, near: number): string {
@@ -168,7 +174,7 @@ export class TrackScene {
     pmrem.dispose();
 
     const r = this.reach;
-    const key = new DirectionalLight('#eaf0ff', 0.9);
+    const { key } = this;
     key.position.set(-r * 0.6, r * 1.6, r * 0.5);
     key.castShadow = true;
     key.shadow.mapSize.setScalar(this.opts.light ? 1024 : 2048);
@@ -270,8 +276,10 @@ export class TrackScene {
       const mirror = new Reflector(new CircleGeometry(R, 64), { textureWidth: 1024, textureHeight: 1024, color: 0x9aa3b0, clipBias: 0.002 });
       mirror.rotation.x = -Math.PI / 2;
       this.scene.add(mirror);
+      this.mirror = mirror;
     }
-    const top = new Mesh(new CircleGeometry(R, 96), solid(new MeshStandardMaterial({ color: '#171b22', metalness: 0.3, roughness: 0.45, transparent: !this.opts.light, opacity: this.opts.light ? 1 : 0.8, envMapIntensity: 0.18 })));
+    this.ground = solid(new MeshStandardMaterial({ color: '#171b22', metalness: 0.3, roughness: 0.45, transparent: !this.opts.light, opacity: this.opts.light ? 1 : 0.8, envMapIntensity: 0.18 }));
+    const top = new Mesh(new CircleGeometry(R, 96), this.ground);
     top.rotation.x = -Math.PI / 2; top.position.y = 0.01;
     top.receiveShadow = true;
     this.scene.add(top);
@@ -318,13 +326,32 @@ export class TrackScene {
   private frame = (now: number) => {
     this.raf = 0;
     if (!this.visible || document.hidden) return;
-    const dt = Math.min((now - this.last) / 1000 || 0.016, 0.05);
+    const gap = now - this.last;
+    const dt = Math.min(gap / 1000 || 0.016, 0.05);
     this.last = now;
     this.advance(dt);
     this.composer.render();
     this.opts.drawn?.(); this.opts.drawn = undefined;
-    this.play();
+    this.pace(gap);
+    // Once the ball and camera are at rest, stop drawing until something changes. It saves a phone's battery.
+    const resting = this.settled && Math.abs(this.p - this.target) < 0.002 && !(this.loose && !this.opts.still) && (this.view !== 'orbit' || this.opts.still);
+    this.calm = resting ? this.calm + 1 : 0;
+    if (this.calm < 12) this.play();
   };
+  private wake() { this.calm = 0; this.play(); }
+
+  /** Lowers the detail one level at a time if this device can't keep up. */
+  private pace(gap: number) {
+    // Long gaps are the page waking up, not slow drawing.
+    if (gap > 250) return;
+    this.slow = clamp(this.slow + (gap > 30 ? 1 : -1), 0, 45);
+    if (this.slow < 45 || this.quality === 2) return;
+    this.slow = 0; this.quality++;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.quality === 1 ? 1.25 : 1));
+    if (this.mirror?.visible) { this.mirror.visible = false; this.ground.transparent = false; this.ground.opacity = 1; this.ground.needsUpdate = true; }
+    if (this.quality === 2) this.key.castShadow = false;
+    this.resize();
+  }
 
   private advance(dt: number) {
     this.clock += dt;
@@ -412,6 +439,7 @@ export class TrackScene {
     this.camera.position.copy(this.eye);
     this.camera.lookAt(this.look);
     this.camera.updateProjectionMatrix();
+    this.settled = this.eye.distanceTo(eye) < 0.004 && this.look.distanceTo(look) < 0.004;
     this.snap = false;
 
     const away = Math.hypot(this.eye.x, this.eye.y, this.eye.z);
@@ -429,6 +457,7 @@ export class TrackScene {
     this.camera.aspect = w / h;
     const { left, right, top, bottom } = this.insets;
     this.camera.setViewOffset(w, h, -(left - right) / 2, -(top - bottom) / 2, w, h);
+    this.wake();
   }
 
   private play = () => {

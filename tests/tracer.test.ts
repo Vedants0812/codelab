@@ -5,7 +5,7 @@ import { TRACER } from '../engine/tracer.generated';
 import { EXAMPLES } from '../engine/examples';
 import { show } from '../engine/values';
 import type { Trace } from '../engine/types';
-import { python, run, trace } from './py';
+import { ready, run, trace } from './py';
 
 const lines = (t: Trace) => t.steps.filter(s => s.ev === 'line').map(s => s.line);
 const vars = (t: Trace, i: number) => {
@@ -93,8 +93,8 @@ test('functions that are never called are listed', async () => {
 });
 
 test('tracing never changes what a program prints', async () => {
-  const py = await python();
   for (const e of EXAMPLES) {
+    const py = await ready(e.code);
     const plain = py.runPython(`
 import io, contextlib
 _o = io.StringIO()

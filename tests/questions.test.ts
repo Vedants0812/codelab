@@ -32,6 +32,10 @@ async function oracle(code: string, t: Trace, q: Question, name: string | null):
   py.globals.set('_name', name ?? '');
   return py.runPython(`
 import sys, io
+def _say(v):
+    if type(v).__name__ == "ndarray":
+        return "array(" + repr(v.tolist()) + ")"
+    return repr(v.item() if type(v).__module__ == "numpy" else v)
 def _oracle():
     seen = [0]; got = [None]
     def hook(f, ev, arg):
@@ -41,7 +45,7 @@ def _oracle():
         if ev == _ev and not (ev == "return" and c.co_name == "<module>"):
             seen[0] += 1
             if seen[0] == _nth and not _end:
-                got[0] = repr(f.f_locals[_name]) if _name else repr(arg)
+                got[0] = _say(f.f_locals[_name]) if _name else _say(arg)
         return hook
     scope = {"__name__": "__main__"}
     old = sys.stdout; sys.stdout = io.StringIO()
@@ -52,7 +56,7 @@ def _oracle():
         pass
     finally:
         sys.settrace(None); sys.stdout = old
-    return repr(scope[_name]) if _end else got[0]
+    return _say(scope[_name]) if _end else got[0]
 _oracle()`);
 }
 
