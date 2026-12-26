@@ -1,0 +1,21 @@
+name: Something looks wrong
+description: An explanation, quiz answer, speed or comparison that isn't right, or a page that doesn't work
+body:
+  - type: textarea
+    id: code
+    attributes:
+      label: The code you ran
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What did CodeLab say, and what should it have said?
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Your phone or computer, and browser
+      placeholder: Redmi Note 13, Chrome
