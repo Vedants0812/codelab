@@ -36,12 +36,15 @@ test('the lab is accessible in every tool', async ({ page }) => {
 test('every example opens and plays to its end', async ({ page }) => {
   const bad = problems(page);
   for (const e of EXAMPLES) {
-    await page.goto('/lab');
+    // From a blank page, so each one is a fresh visit and not a change of address on the same page.
+    await page.goto('about:blank');
     await page.goto(`/lab#${e.slug}`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(e.title);
     await toEnd(page);
     await expect(page.locator('.caption')).toContainText(/finished|crashes here/);
   }
+  await page.goto(`/lab#${EXAMPLES[0].slug}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(EXAMPLES[0].title);
   expect(bad).toEqual([]);
 });
 

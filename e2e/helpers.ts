@@ -4,12 +4,15 @@ import { expect, type Page } from '@playwright/test';
 export async function paste(page: Page, code: string, label = /^Your Python code/) {
   const editor = page.getByRole('textbox', { name: label });
   await editor.click();
-  await page.keyboard.press('ControlOrMeta+a');
+  // The editor goes by the device the page thinks it is on, which isn't always the one running the test.
+  const apple = await page.evaluate(() => /Mac|iPhone|iPad/.test(navigator.platform + navigator.userAgent));
+  await page.keyboard.press(apple ? 'Meta+a' : 'Control+a');
   await editor.evaluate((el, text) => {
     const data = new DataTransfer();
     data.setData('text/plain', text);
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
   }, code);
+  await expect(editor.locator('.cm-line')).toHaveText(code.split('\n'));
 }
 export async function runCode(page: Page, code: string) {
   await page.goto('/lab');
