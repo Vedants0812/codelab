@@ -35,7 +35,7 @@ interface Spot { pos: Vector3; dir: Vector3; side: Vector3; up: Vector3 }
 /** A steel ball on a machined track, in a dark studio. */
 export class TrackScene {
   private renderer: WebGLRenderer;
-  private composer: EffectComposer;
+  private composer: EffectComposer; private bloom?: UnrealBloomPass;
   private scene = new Scene();
   private camera = new PerspectiveCamera(32, 1, 0.1, 900);
   private samples: Spot[] = [];
@@ -87,7 +87,7 @@ export class TrackScene {
 
     this.composer = new EffectComposer(this.renderer, new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 }));
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    if (!opts.light) this.composer.addPass(new UnrealBloomPass(new Vector2(256, 256), 0.36, 0.5, 1));
+    if (!opts.light) this.composer.addPass(this.bloom = new UnrealBloomPass(new Vector2(256, 256), 0.36, 0.5, 1));
     this.composer.addPass(new OutputPass());
 
     this.ro = new ResizeObserver(() => this.resize());
@@ -95,6 +95,9 @@ export class TrackScene {
     this.io = new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; if (this.visible) this.play(); });
     this.io.observe(canvas);
     document.addEventListener('visibilitychange', this.play);
+    // Without a graphics card, every pixel is worked out by the processor.
+    const gl = this.renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+    if (info && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)))) this.simplify(3);
     this.resize();
     this.play();
   }
@@ -325,31 +328,39 @@ export class TrackScene {
 
   private frame = (now: number) => {
     this.raf = 0;
-    if (!this.visible || document.hidden) return;
-    const gap = now - this.last;
-    const dt = Math.min(gap / 1000 || 0.016, 0.05);
+    if (!this.visible || document.hidden) { this.last = 0; return; }
+    // After a rest there is no last frame to measure from.
+    const gap = this.last ? now - this.last : 16;
+    const dt = Math.min(gap / 1000, 0.25);
     this.last = now;
-    this.advance(dt);
+    // Slow frames move in several small steps, so the ball keeps up and never jumps through the floor.
+    for (let left = dt; left > 0; left -= 0.05) this.advance(Math.min(left, 0.05));
     this.composer.render();
     this.opts.drawn?.(); this.opts.drawn = undefined;
     this.pace(gap);
     // Once the ball and camera are at rest, stop drawing until something changes. It saves a phone's battery.
     const resting = this.settled && Math.abs(this.p - this.target) < 0.002 && !(this.loose && !this.opts.still) && (this.view !== 'orbit' || this.opts.still);
-    this.calm = resting ? this.calm + 1 : 0;
-    if (this.calm < 12) this.play();
+    this.calm = resting ? this.calm + dt : 0;
+    if (this.calm < 0.2) this.play(); else this.last = 0;
   };
   private wake() { this.calm = 0; this.play(); }
 
   /** Lowers the detail one level at a time if this device can't keep up. */
   private pace(gap: number) {
-    // Long gaps are the page waking up, not slow drawing.
-    if (gap > 250) return;
-    this.slow = clamp(this.slow + (gap > 30 ? 1 : -1), 0, 45);
-    if (this.slow < 45 || this.quality === 2) return;
-    this.slow = 0; this.quality++;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.quality === 1 ? 1.25 : 1));
+    // One long gap can be the page doing something else, but three in a row mean drawing is slow.
+    // The lowest level looks soft, so a phone saving battery at 30 frames a second never gets it.
+    this.slow = clamp(this.slow + (gap > 250 ? 15 : gap > 100 ? 5 : gap > 30 && this.quality < 2 ? 1 : -1), 0, 45);
+    if (this.slow === 45 && this.quality < 3) this.simplify(this.quality + 1);
+  }
+  private simplify(level: number) {
+    this.slow = 0; this.quality = level;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, [2, 1.25, 1, 0.6][level]));
     if (this.mirror?.visible) { this.mirror.visible = false; this.ground.transparent = false; this.ground.opacity = 1; this.ground.needsUpdate = true; }
-    if (this.quality === 2) this.key.castShadow = false;
+    if (level >= 2) this.key.castShadow = false;
+    if (level === 3) {
+      if (this.bloom) this.bloom.enabled = false;
+      this.composer.renderTarget1.samples = this.composer.renderTarget2.samples = 0;
+    }
     this.resize();
   }
 
