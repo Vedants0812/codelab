@@ -4,8 +4,7 @@ import { tool } from './helpers';
 // Draws the 3D view without a graphics card, as an old or locked-down computer does.
 test.use({ launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
 
-for (const named of [true, false]) test(`stays quick to use without a graphics card, ${named ? 'known from the start' : 'noticed from slow drawing'}`, async ({ page, isMobile, browserName }) => {
-  test.skip(isMobile || browserName !== 'chromium', 'about computers');
+for (const named of [true, false]) test(`stays quick to use without a graphics card, ${named ? 'known from the start' : 'noticed from slow drawing'}`, async ({ page }) => {
   if (!named) await page.addInitScript(() => {
     const real = WebGL2RenderingContext.prototype.getExtension as (name: string) => unknown;
     WebGL2RenderingContext.prototype.getExtension = function (this: WebGL2RenderingContext, name: string) { return name === 'WEBGL_debug_renderer_info' ? null : real.call(this, name); } as never;
